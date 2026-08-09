@@ -56,7 +56,7 @@
 				}
 			},
 			"basic": {
-				"description": "{Basic Reinforcements}\n\nAllows the hero to exchange recruited creatures with the garrison of the nearest owned town.\n\nIf the hero is still wearing the Boots of Reinforcement on the next day, they receive an additional {+200} land movement points.\n\nThe spell can be cast once per day.",
+				"description": "{Basic Reinforcements}\n\nAllows the hero to exchange recruited creatures with the garrison of the nearest owned town.\n\nIf the hero is still wearing the {Boots of Reinforcement} on the next day, they receive an additional {+200} land movement points.\n\nThe spell can be cast once per day.",
 				"cost": 24,
 				"power": 0,
 				"range": "X",
@@ -81,7 +81,7 @@
 				}
 			},
 			"advanced": {
-				"description": "{Advanced Reinforcements}\n\nAllows the hero to select an owned town and exchange creatures with its garrison.\n\nIf the hero is still wearing the Boots of Reinforcement on the next day, they receive an additional {+600} land movement points.\n\nThe spell can be cast once per day.",
+				"description": "{Advanced Reinforcements}\n\nAllows the hero to select an owned town and exchange creatures with its garrison.\n\nIf the hero is still wearing the {Boots of Reinforcement} on the next day, they receive an additional {+600} land movement points.\n\nThe spell can be cast once per day.",
 				"cost": 20,
 				"power": 0,
 				"range": "X",
@@ -106,7 +106,7 @@
 				}
 			},
 			"expert": {
-				"description": "{Expert Reinforcements}\n\nAllows the hero to select an owned town and exchange creatures with its garrison.\n\nThe hero can fly at full efficiency, as if wearing Angel Wings, until the end of the current day. If the hero is still wearing the Boots of Reinforcement on the next day, they receive an additional {+600} land movement points and retain full flying movement throughout that day.\n\nThe spell can be cast once per day.",
+				"description": "{Expert Reinforcements}\n\nAllows the hero to select an owned town and exchange creatures with its garrison.\n\nThe hero can fly at full efficiency, as if wearing {Angel Wings}, until the end of the current day. If the hero is still wearing the {Boots of Reinforcement} on the next day, they receive an additional {+600} land movement points and retain full flying movement throughout that day.\n\nThe spell can be cast once per day.",
 				"cost": 16,
 				"power": 0,
 				"range": "X",

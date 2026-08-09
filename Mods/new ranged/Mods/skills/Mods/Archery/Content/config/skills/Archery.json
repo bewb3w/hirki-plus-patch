@@ -26,7 +26,7 @@
 			"main_titan"
 		],
 		"basic": {
-			"description": "{Basic Archery}\n\nBasic Archery increases damage dealt by ranged creatures by 15% and increases their maximum shots by 1.\n\nWith Artillery, Ballista and Cannon can receive matching Archery bonuses based on both skill levels.",
+			"description": "{Basic Archery}\n\nBasic Archery increases damage dealt by ranged creatures by {15%} and increases their maximum shots by {1}.\n\nWith {Artillery}, {Ballista} and {Cannon} can receive matching {Archery} bonuses based on both skill levels.",
 			"effects": {
 				"main_halfling": {
 					"type": "PERCENTAGE_DAMAGE_BOOST",
@@ -664,7 +664,7 @@
 			}
 		},
 		"advanced": {
-			"description": "{Advanced Archery}\n\nAdvanced Archery increases damage dealt by ranged creatures by 25%, increases their maximum shots by 3, and extends full-damage shooting range by 1 hex.\n\nWith Artillery, Ballista and Cannon can receive matching Archery bonuses based on both skill levels.",
+			"description": "{Advanced Archery}\n\nAdvanced Archery increases damage dealt by ranged creatures by {25%}, increases their maximum shots by {3}, and extends full-damage shooting range by {1 hex}.\n\nWith {Artillery}, {Ballista} and {Cannon} can receive matching {Archery} bonuses based on both skill levels.",
 			"effects": {
 				"main_halfling": {
 					"type": "PERCENTAGE_DAMAGE_BOOST",
@@ -1705,7 +1705,7 @@
 			}
 		},
 		"expert": {
-			"description": "{Expert Archery}\n\nExpert Archery increases damage dealt by ranged creatures by 50%, increases their maximum shots by 5, extends full-damage shooting range by 1 hex, and makes their ranged attacks inflict Basic Forgetfulness on the target.\n\nWith Artillery, Ballista and Cannon can receive matching Archery bonuses based on both skill levels.",
+			"description": "{Expert Archery}\n\nExpert Archery increases damage dealt by ranged creatures by {50%}, increases their maximum shots by {5}, extends full-damage shooting range by {1 hex}, and makes their ranged attacks inflict {Basic Forgetfulness} on the target.\n\nWith {Artillery}, {Ballista} and {Cannon} can receive matching {Archery} bonuses based on both skill levels.",
 			"effects": {
 				"main_halfling": {
 					"type": "PERCENTAGE_DAMAGE_BOOST",

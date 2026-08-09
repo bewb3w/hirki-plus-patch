@@ -22,7 +22,7 @@
 		},
 		"text": {
 			"name": "Boots of Reinforcement",
-			"description": "{Boots of Reinforcement}\n\nWhen worn, these boots allow the hero to travel across all terrain without additional movement penalties.\n\nA hero with a Spell Book can cast {Reinforcements} once per day. The spell's effects depend on the hero's mastery of Fire Magic.",
+			"description": "{Boots of Reinforcement}\n\nWhen worn, these boots allow the hero to travel across all terrain without additional movement penalties.\n\nA hero with a {Spell Book} can cast {Reinforcements} once per day. The spell's effects depend on the hero's mastery of {Fire Magic}.",
 			"event": "The boots, gloves, and wings flare with magical light before merging into a single pair of extraordinary boots. No road now seems too long, and your armies stand ready to answer your call from the farthest reaches of the kingdom."
 		},
 		"bonuses": {

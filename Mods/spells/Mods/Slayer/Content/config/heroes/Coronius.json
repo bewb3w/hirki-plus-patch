@@ -78,8 +78,8 @@
 		"texts": {
 			"specialty": {
 				"name": "Slayer",
-				"description": "Allows casting the {Slayer} spell with increased effect:\n{+20} for level 1–2 creatures;\n{+16} for level 3–4 creatures;\n{+12} for level 5–6 creatures;\n{+8} for level 7 creatures.",
-				"tooltip": "Special spell: Slayer"
+				"description": "Allows casting the {Slayer} spell with increased effect:\n{+20} for {level 1–2 creatures};\n{+16} for {level 3–4 creatures};\n{+12} for {level 5–6 creatures};\n{+8} for {level 7 creatures}.",
+				"tooltip": "Special spell: {Slayer}"
 			}
 		}
 	}

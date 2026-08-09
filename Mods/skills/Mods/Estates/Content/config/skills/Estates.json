@@ -16,7 +16,7 @@
 			}
 		},
 		"basic": {
-			"description": "{Basic Estates}\n\nThe hero generates {250} gold per day for the owning player. In addition, the hero improves Marketplace exchange rates for the entire team as if it had {1} additional Marketplace.",
+			"description": "{Basic Estates}\n\nThe hero generates {250} gold per day {for the owning player}. In addition, the hero improves {Marketplace exchange rates for the entire team} as if it had {1} additional Marketplace.",
 			"effects": {
 				"main": {
 					"val": 250
@@ -27,7 +27,7 @@
 			}
 		},
 		"advanced": {
-			"description": "{Advanced Estates}\n\nThe hero generates {500} gold per day for the owning player. In addition, the hero improves Marketplace exchange rates for the entire team as if it had {2} additional Marketplaces.",
+			"description": "{Advanced Estates}\n\nThe hero generates {500} gold per day {for the owning player}. In addition, the hero improves {Marketplace exchange rates for the entire team} as if it had {2} additional Marketplaces.",
 			"effects": {
 				"main": {
 					"val": 500
@@ -38,7 +38,7 @@
 			}
 		},
 		"expert": {
-			"description": "{Expert Estates}\n\nThe hero generates {1000} gold per day for the owning player. In addition, the hero improves Marketplace exchange rates for the entire team as if it had {3} additional Marketplaces.",
+			"description": "{Expert Estates}\n\nThe hero generates {1000} gold per day {for the owning player}. In addition, the hero improves {Marketplace exchange rates for the entire team} as if it had {3} additional Marketplaces.",
 			"effects": {
 				"main": {
 					"val": 1000

@@ -1,7 +1,7 @@
 {
 	"core:statesmansMedal": {
 		"text": {
-			"description": "{Statesman's Medal}\n\nThis artifact reduces the cost of surrendering by 15% while worn."
+			"description": "{Statesman's Medal}\n\nThis artifact reduces the cost of surrendering by {15%} while worn."
 		},
 		"bonuses": {
 			"diplomacy": {
@@ -13,7 +13,7 @@
 	},
 	"core:diplomatsRing": {
 		"text": {
-			"description": "{Diplomat's Ring}\n\nThis artifact reduces the cost of surrendering by 15% while worn."
+			"description": "{Diplomat's Ring}\n\nThis artifact reduces the cost of surrendering by {15%} while worn."
 		},
 		"bonuses": {
 			"diplomacy": {
@@ -25,7 +25,7 @@
 	},
 	"core:ambassadorsSash": {
 		"text": {
-			"description": "{Ambassador's Sash}\n\nThis artifact reduces the cost of surrendering by 15% while worn."
+			"description": "{Ambassador's Sash}\n\nThis artifact reduces the cost of surrendering by {15%} while worn."
 		},
 		"bonuses": {
 			"diplomacy": {
@@ -60,7 +60,7 @@
 	},
 	"core:shacklesOfWar": {
 		"text": {
-			"description": "{Shackles of War}\n\nThis artifact prevents heroes from retreating or surrendering.\n\n{Exception:} A hero with Expert Diplomacy or Diplomat's Cloak neutralizes this artifact's effect in battles where retreat or surrender is normally available."
+			"description": "{Shackles of War}\n\nThis artifact prevents heroes from retreating or surrendering.\n\n{Exception:} A hero with {Expert Diplomacy} or {Diplomat's Cloak} neutralizes this artifact's effect in battles where retreat or surrender is normally available."
 		},
 		"bonuses": {
 			"noRetreat": {
