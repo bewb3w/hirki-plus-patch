@@ -27,5 +27,8 @@
 		"1.0.0" : [
 			"Initial release."
 		]
-	}
+	},
+	"translations" : [
+		"translation/hppEnglish.json"
+	]
 }

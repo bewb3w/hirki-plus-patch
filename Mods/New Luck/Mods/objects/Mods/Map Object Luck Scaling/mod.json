@@ -51,5 +51,8 @@
 	},
 	"softDepends" : [
 		"hota.gamebalance.objects"
+	],
+	"translations" : [
+		"translation/hppEnglish.json"
 	]
 }
