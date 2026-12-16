@@ -9,12 +9,10 @@ Obsługiwane wejścia:
        py tools\hpp_preflight.py "C:\sciezka\do\hirki-plus-patch"
 
 2. Folder zainstalowany przez VCMI Launcher:
-       py tools\hpp_preflight.py --launcher-package \
-          "C:\Users\ja\Documents\My Games\vcmi\Mods\hirki-plus-patch"
+       py tools\hpp_preflight.py --launcher-package "%LOCALAPPDATA%\vcmi\Mods\hirki-plus-patch"
 
 3. ZIP utworzony z folderu Launchera:
-       py tools\hpp_preflight.py --launcher-package \
-          "C:\sciezka\do\hirki-plus-patch.zip"
+       py tools\hpp_preflight.py --launcher-package "C:\sciezka\do\hirki-plus-patch.zip"
 
 Domyslny tryb ``auto`` rozpoznaje source albo paczke Launchera.
 W trybie Launcher skrypt rozpakowuje zagniezdzone ``content.zip`` tylko do
@@ -129,6 +127,7 @@ class Report:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     passed: list[str] = field(default_factory=list)
+    information: list[str] = field(default_factory=list)
 
     def error(self, message: str) -> None:
         self.errors.append(message)
@@ -155,7 +154,15 @@ class PreparedRoot:
 
 
 def read_json(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+    text = path.read_text(encoding="utf-8-sig")
+    # VCMI permits // comments outside JSON strings. Preserve strings and
+    # replace comments with spaces to keep error positions and line numbers.
+    text = re.sub(
+        r'"(?:\\.|[^"\\])*"|//[^\r\n]*',
+        lambda match: " " * len(match.group()) if match.group().startswith("//") else match.group(),
+        text,
+    )
+    return json.loads(text)
 
 
 def iter_values(value: Any) -> Iterable[Any]:
@@ -538,41 +545,178 @@ def check_mod_file_references(
         )
 
 
-def detect_translation_language(path: Path) -> str | None:
-    supported = {"english", "polish"}
-
-    if path.stem.lower() in supported:
-        return path.stem.lower()
-
-    for part in reversed(path.parts):
-        lowered = part.lower()
-        if lowered in supported:
-            return lowered
-
-    return None
-
-
 def collect_translation_keys(
     root: Path,
     parsed: dict[Path, Any],
 ) -> dict[str, dict[str, list[Any]]]:
+    # The language is declared by the manifest, not by the filename.
     by_language: dict[str, dict[str, list[Any]]] = {}
+    seen: set[tuple[str, Path]] = set()
 
-    for path, data in parsed.items():
-        if "translation" not in {part.lower() for part in path.parts}:
-            continue
-        if not isinstance(data, dict):
-            continue
-
-        language = detect_translation_language(path)
-        if language is None:
+    for mod_path in sorted(root.rglob("mod.json")):
+        manifest = parsed.get(mod_path)
+        if not isinstance(manifest, dict):
             continue
 
-        target = by_language.setdefault(language, {})
-        for key, value in data.items():
-            target.setdefault(key, []).append(value)
+        content_root = mod_path.parent / "Content"
+        # VCMI also registers top-level translations in the mod's base
+        # language (English by default). These are not Polish translations
+        # merely because the game can fall back to them.
+        declarations = [(manifest.get("language", "english"), manifest.get("translations"))]
+        for language in ("english", "polish"):
+            block = manifest.get(language)
+            if isinstance(block, dict):
+                declarations.append((language, block.get("translations")))
+
+        for language, paths in declarations:
+            if language not in ("english", "polish"):
+                continue
+            if not isinstance(paths, list):
+                continue
+
+            for relative in paths:
+                if not isinstance(relative, str):
+                    continue
+                path = content_root / Path(relative)
+                data = parsed.get(path)
+                if not isinstance(data, dict):
+                    continue
+                identity = (language, path)
+                if identity in seen:
+                    continue
+                seen.add(identity)
+
+                target = by_language.setdefault(language, {})
+                for key, value in data.items():
+                    target.setdefault(key, []).append(value)
 
     return by_language
+
+
+@dataclass(frozen=True)
+class TranslationCoverage:
+    standard_total: int
+    standard_polish: int
+    standard_missing: list[tuple[str, str, bool]]
+    registered_english: int
+    registered_polish: int
+    registered_missing: list[str]
+
+
+def measure_translation_coverage(
+    root: Path, parsed: dict[Path, Any]
+) -> TranslationCoverage:
+    # Match the official mod_metadata.py measure-progress calculation:
+    # count keys per mod in Content/translation/english.json and nonempty
+    # string values under the same keys in that mod's polish.json.
+    # Separately inventory declared EN/PL files; this is NOT runtime coverage.
+    registered = collect_translation_keys(root, parsed)
+    en = registered.get("english", {})
+    pl = registered.get("polish", {})
+
+    def nonempty_keys(values: dict[str, list[Any]]) -> set[str]:
+        return {
+            key for key, entries in values.items()
+            if any(isinstance(value, str) and value.strip() for value in entries)
+        }
+
+    en_keys = nonempty_keys(en)
+    pl_keys = nonempty_keys(pl)
+    total = 0
+    translated = 0
+    missing: list[tuple[str, str, bool]] = []
+
+    def child_ci(directory: Path, name: str) -> Path | None:
+        if not directory.is_dir():
+            return None
+        return next((p for p in directory.iterdir() if p.name.lower() == name), None)
+
+    def visit(directory: Path) -> None:
+        nonlocal total, translated
+        manifest = child_ci(directory, "mod.json")
+        if manifest is None or not manifest.is_file():
+            return
+        content = child_ci(directory, "content")
+        translations = child_ci(content, "translation") if content else None
+        if translations:
+            english_path = child_ci(translations, "english.json")
+            polish_path = child_ci(translations, "polish.json")
+            english = parsed.get(english_path, {})
+            polish = parsed.get(polish_path, {})
+            if not isinstance(polish, dict):
+                polish = {}
+            if isinstance(english, dict):
+                total += len(english)
+                for key in sorted(english):
+                    value = polish.get(key)
+                    if isinstance(value, str) and value:
+                        translated += 1
+                    else:
+                        missing.append((directory.relative_to(root).as_posix(), key, key in pl_keys))
+        mods = child_ci(directory, "mods")
+        if mods and mods.is_dir():
+            for sub in sorted(mods.iterdir(), key=lambda p: p.name.lower()):
+                if sub.is_dir():
+                    visit(sub)
+
+    visit(root)
+    return TranslationCoverage(
+        total, translated, missing, len(en_keys), len(en_keys & pl_keys),
+        sorted(en_keys - pl_keys),
+    )
+
+
+def report_translation_coverage(
+    root: Path, parsed: dict[Path, Any], report: Report, details: bool
+) -> None:
+    coverage = measure_translation_coverage(root, parsed)
+    total = coverage.standard_total
+    translated = coverage.standard_polish
+    if total:
+        report.information.append(
+            f"Polish - standardowy wskaznik pipeline: {translated}/{total} "
+            f"({translated * 100 // total}%)."
+        )
+        elsewhere = sum(found for _, _, found in coverage.standard_missing)
+        report.information.append(
+            f"Braki w standardowych plikach PL: {total - translated}; "
+            f"z nich {elsewhere} ma niepusty odpowiednik w zarejestrowanych "
+            f"plikach PL (porownanie kluczy w calym HPP)."
+        )
+    else:
+        report.information.append("Polish - brak kluczy bazowych english.json; wskaznik N/A.")
+
+    report.information.append(
+        f"Zarejestrowane pliki EN/PL: {coverage.registered_polish}/"
+        f"{coverage.registered_english} unikalnych niepustych kluczy EN ma "
+        f"niepusty odpowiednik PL."
+    )
+    report.information.append(
+        "To inwentarz plikow, nie pomiar runtime: nie uwzglednia m.in. "
+        "kolejnosci nadpisan, aktywnych submodow i tekstow inline w konfiguracji."
+    )
+    if report.errors:
+        report.information.append("Uwaga: preflight wykryl bledy; statystyki moga byc niepelne.")
+    if details:
+        report.information.append("Braki standardowych plikow PL (mod | klucz | odpowiednik):")
+        for module, key, found in coverage.standard_missing:
+            status = "PL zarejestrowany" if found else "brak PL w inwentarzu"
+            report.information.append(f"  {module} | {key} | {status}")
+        report.information.append("Zarejestrowane klucze EN bez niepustego odpowiednika PL:")
+        for key in coverage.registered_missing:
+            report.information.append(f"  {key}")
+
+
+# Known HPP-owned namespaces, including the New Luck IDs restored by PR #14.
+# External core/HotA IDs and reward placeholders such as @gainedArtifact
+# are deliberately outside this check: their definitions are not owned by HPP.
+HPP_TRANSLATION_PREFIXES = (
+    "hpp.",
+    "creatureBanksResources.",
+    "creatureBanksUnits.",
+    "mapObjectLuckScaling.",
+    "pyramidSpellReward.",
+)
 
 
 def collect_hpp_translation_references(
@@ -586,9 +730,10 @@ def collect_hpp_translation_references(
             continue
 
         for value in iter_values(data):
-            if isinstance(value, str) and value.startswith("@hpp."):
+            if isinstance(value, str) and value.startswith("@"):
                 key = value[1:]
-                references.setdefault(key, set()).add(path.relative_to(root))
+                if key.startswith(HPP_TRANSLATION_PREFIXES):
+                    references.setdefault(key, set()).add(path.relative_to(root))
 
     return references
 
@@ -601,38 +746,42 @@ def check_translation_references(
     languages = collect_translation_keys(root, parsed)
     references = collect_hpp_translation_references(root, parsed)
     errors: list[str] = []
+    coverage: list[str] = []
 
     for language in ("english", "polish"):
-        keys = languages.get(language)
-        if keys is None:
-            errors.append(f"Brak zestawu tlumaczen: {language}.json")
-            continue
-
+        keys = languages.get(language, {})
+        if language not in languages:
+            errors.append(f"Brak zarejestrowanego zestawu tlumaczen: {language}")
+        valid = 0
         for key, source_paths in sorted(references.items()):
+            locations = ", ".join(str(path) for path in sorted(source_paths))
             if key not in keys:
-                locations = ", ".join(str(path) for path in sorted(source_paths))
                 errors.append(
                     f"{language}: brak klucza {key} uzytego w: {locations}"
                 )
                 continue
 
             values = keys[key]
-            if values and all(value == "" for value in values):
-                locations = ", ".join(str(path) for path in sorted(source_paths))
+            if not any(isinstance(value, str) and value.strip() for value in values):
                 errors.append(
-                    f"{language}: uzywany klucz {key} ma pusta wartosc "
-                    f"(ryzyko pipeline), zrodla: {locations}"
+                    f"{language}: uzywany klucz {key} nie ma niepustej wartosci tekstowej, "
+                    f"zrodla: {locations}"
                 )
+                continue
+            valid += 1
 
+        coverage.append(f"{language.upper()} {valid}/{len(references)}")
+
+    summary = ", ".join(coverage)
     if errors:
         report.error(
-            "Problemy z referencjami tlumaczen @hpp.*:\n  - "
+            f"Problemy z jawnymi referencjami tlumaczen HPP ({summary}):\n  - "
             + "\n  - ".join(errors)
         )
     else:
         report.ok(
-            f"Referencje @hpp.* sa kompletne i niepuste w EN/PL "
-            f"({len(references)} unikalnych kluczy)."
+            f"Jawne referencje tlumaczen HPP sa kompletne i niepuste ({summary}; "
+            f"{len(references)} unikalnych kluczy)."
         )
 
 
@@ -868,7 +1017,35 @@ def check_pipeline_safe_town_runtime_translations(
 def normalize_launcher_description(text: Any) -> str:
     if not isinstance(text, str):
         return ""
-    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+    # HPP descriptions use prose and flat Markdown bullet lists. Normalize
+    # their soft wraps only; leave other Markdown structures untouched.
+    if re.search(r"(?m)^[ \t]*(?:`{3,}|~{3,})", text):
+        return text
+
+    plain_line = re.compile(
+        r"(?![ \t#><]|(?:[-+*]|\d+[.)])[ \t]|(?:[-*_][ \t]*){3,}$|[=-]+[ \t]*$|\[[^\]]+\]:).+"
+    )
+
+    def unwrap_block(block: str) -> str:
+        lines = block.split("\n")
+        if any(line.endswith(("  ", "\\")) for line in lines):
+            return block  # Markdown hard line breaks
+        if all(plain_line.fullmatch(line) for line in lines):
+            return " ".join(line.rstrip(" ") for line in lines)
+
+        items: list[str] = []
+        for line in lines:
+            if line.startswith(("* ", "- ", "+ ")) and plain_line.fullmatch(line[2:]):
+                items.append(line.rstrip(" "))
+            elif items and line.startswith("  ") and plain_line.fullmatch(line[2:]):
+                items[-1] += " " + line[2:].rstrip(" ")
+            else:
+                return block  # unsupported or nested Markdown block
+        return "\n".join(items)
+
+    return "\n\n".join(unwrap_block(block) for block in text.split("\n\n"))
 
 
 def check_root_launcher_descriptions(
@@ -967,6 +1144,9 @@ def print_report(prepared: PreparedRoot, report: Report) -> int:
     for message in report.errors:
         print(f"[FAIL] {message}")
 
+    for message in report.information:
+        print(f"[INFO] {message}")
+
     print("-" * 72)
     print(
         f"Wynik: {len(report.passed)} OK, "
@@ -1020,6 +1200,11 @@ def parse_args() -> argparse.Namespace:
         choices=("auto", "source", "launcher"),
         help="Jawnie wybierz tryb; domyslnie auto.",
     )
+    parser.add_argument(
+        "--translation-details",
+        action="store_true",
+        help="Wyswietl liste brakujacych kluczy PL w raporcie pokrycia.",
+    )
     parser.set_defaults(mode="auto")
     return parser.parse_args()
 
@@ -1057,6 +1242,9 @@ def main() -> int:
                     prepared.root,
                     parsed,
                     report,
+                )
+                report_translation_coverage(
+                    prepared.root, parsed, report, args.translation_details
                 )
 
             return print_report(prepared, report)
