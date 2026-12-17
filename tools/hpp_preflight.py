@@ -18,6 +18,11 @@ Domyslny tryb ``auto`` rozpoznaje source albo paczke Launchera.
 W trybie Launcher skrypt rozpakowuje zagniezdzone ``content.zip`` tylko do
 katalogu tymczasowego. Nie zmienia instalacji moda ani badanego archiwum.
 
+Kontrola PL wymaga niepustej wartości w przynajmniej jednym zarejestrowanym
+pliku PL dla każdego klucza ze standardowych i zarejestrowanych plików EN.
+Braki kończą kontrolę kodem 1. --translation-details rozwija raport.
+Wskaźnik pipeline jest liczony oddzielnie, według lokalizacji plików.
+
 Skrypt uzywa wylacznie standardowej biblioteki Pythona.
 """
 
@@ -153,7 +158,15 @@ class PreparedRoot:
     launcher_stats: LauncherArchiveStats | None = None
 
 
-def read_json(path: Path) -> Any:
+def read_json(path: Path, duplicates: set[str] | None = None) -> Any:
+    def read_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in obj and duplicates is not None:
+                duplicates.add(key)
+            obj[key] = value
+        return obj
+
     text = path.read_text(encoding="utf-8-sig")
     # VCMI permits // comments outside JSON strings. Preserve strings and
     # replace comments with spaces to keep error positions and line numbers.
@@ -162,7 +175,7 @@ def read_json(path: Path) -> Any:
         lambda match: " " * len(match.group()) if match.group().startswith("//") else match.group(),
         text,
     )
-    return json.loads(text)
+    return json.loads(text, object_pairs_hook=read_object)
 
 
 def iter_values(value: Any) -> Iterable[Any]:
@@ -449,7 +462,10 @@ def check_json_files(root: Path, report: Report) -> dict[Path, Any]:
     json_paths = sorted(root.rglob("*.json"))
     for path in json_paths:
         try:
-            parsed[path] = read_json(path)
+            duplicates: set[str] = set()
+            parsed[path] = read_json(path, duplicates)
+            for key in sorted(duplicates):
+                failures.append(f"{path.relative_to(root)}: powtorzony klucz JSON {key!r}")
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             failures.append(f"{path.relative_to(root)}: {exc}")
 
@@ -545,12 +561,9 @@ def check_mod_file_references(
         )
 
 
-def collect_translation_keys(
-    root: Path,
-    parsed: dict[Path, Any],
-) -> dict[str, dict[str, list[Any]]]:
-    # The language is declared by the manifest, not by the filename.
-    by_language: dict[str, dict[str, list[Any]]] = {}
+def registered_translation_files(
+    root: Path, parsed: dict[Path, Any]
+) -> Iterator[tuple[str, Path]]:
     seen: set[tuple[str, Path]] = set()
 
     for mod_path in sorted(root.rglob("mod.json")):
@@ -578,19 +591,265 @@ def collect_translation_keys(
                 if not isinstance(relative, str):
                     continue
                 path = content_root / Path(relative)
-                data = parsed.get(path)
-                if not isinstance(data, dict):
-                    continue
                 identity = (language, path)
-                if identity in seen:
-                    continue
-                seen.add(identity)
+                if identity not in seen:
+                    seen.add(identity)
+                    yield identity
 
-                target = by_language.setdefault(language, {})
-                for key, value in data.items():
-                    target.setdefault(key, []).append(value)
 
+def collect_translation_keys(
+    root: Path,
+    parsed: dict[Path, Any],
+) -> dict[str, dict[str, list[Any]]]:
+    # The language is declared by the manifest, not by the filename.
+    by_language: dict[str, dict[str, list[Any]]] = {}
+    for language, path in registered_translation_files(root, parsed):
+        data = parsed.get(path)
+        if isinstance(data, dict):
+            target = by_language.setdefault(language, {})
+            for key, value in data.items():
+                target.setdefault(key, []).append(value)
     return by_language
+
+
+# HPP uses percent parameters and braces for text highlighting. A plain
+# percentage (e.g. "50% szans") is not a parameter. Match %% as one token.
+FORMAT_TOKEN = re.compile(
+    r"%%|%(?:[1-9]\d*\$)?[-+#0']*(?:\d+|\*)?(?:\.(?:\d+|\*))?"
+    r"(?:hh|ll|[hljztL])?[diouxXfFeEgGaAcspn]|%[1-9]\d*%"
+)
+
+
+def brace_problem(text: str) -> str | None:
+    start = None
+    for pos, char in enumerate(text):
+        if char == "{":
+            if start is not None:
+                return "zagniezdzony nawias {"
+            start = pos
+        elif char == "}":
+            if start is None:
+                return "nadmiarowy nawias }"
+            if not text[start + 1:pos].strip():
+                return "puste wyroznienie {}"
+            start = None
+    return "niezamkniety nawias {" if start is not None else None
+
+
+def translation_inventory_files(
+    root: Path, parsed: dict[Path, Any]
+) -> list[tuple[str, Path]]:
+    files = set(registered_translation_files(root, parsed))
+    # Generated dictionaries are relevant even when not listed in mod.json.
+    for path in parsed:
+        if (path.parent.name.lower() == "translation"
+                and path.parent.parent.name.lower() == "content"
+                and path.name.lower() in ("english.json", "polish.json")):
+            files.add((path.stem.lower(), path))
+
+    return sorted(files)
+
+
+def check_translation_conflicts(
+    root: Path, parsed: dict[Path, Any], report: Report, details: bool
+) -> None:
+    # Preserve whitespace and highlighting. File order does not imply runtime priority.
+    copies: dict[tuple[str, str], dict[str, list[Path]]] = {}
+    for language, path in translation_inventory_files(root, parsed):
+        data = parsed.get(path)
+        if isinstance(data, dict):
+            for key, text in data.items():
+                if isinstance(text, str) and text.strip() and key.strip():
+                    variants = copies.setdefault((language, key), {})
+                    variants.setdefault(text, []).append(path.relative_to(root))
+
+    identical = {"english": 0, "polish": 0}
+    conflicts = []
+    for (language, key), variants in sorted(copies.items()):
+        if len(variants) == 1:
+            if len(next(iter(variants.values()))) > 1:
+                identical[language] += 1
+            continue
+        lines = [f"{language.upper()} | {key}"]
+        for index, (text, paths) in enumerate(variants.items(), 1):
+            lines.append(f"    [{index}] " + ", ".join(map(str, paths)))
+            if details:
+                lines.append("        " + json.dumps(text, ensure_ascii=False))
+        conflicts.append("\n".join(lines))
+    if conflicts:
+        report.error(
+            f"Rozne teksty tego samego klucza w kilku plikach ({len(conflicts)}). "
+            "Sprawdz warianty i aktywne submody. Pelne teksty: --translation-details"
+            "\n  - " + "\n  - ".join(conflicts)
+        )
+    else:
+        report.ok("Brak konfliktow tresci EN/PL miedzy plikami tlumaczen.")
+    report.information.append(
+        f"Klucze z identyczna trescia w kilku plikach: EN {identical['english']}, "
+        f"PL {identical['polish']}."
+    )
+
+
+SNAPSHOT_SCHEMA = "hpp-polish-translations-v1"
+
+
+def polish_translation_snapshot(
+    root: Path, parsed: dict[Path, Any]
+) -> dict[str, dict[str, Any]]:
+    # Preserve generated text as well as registered translations.
+    registered = set(registered_translation_files(root, parsed))
+    entries: dict[str, dict[str, Any]] = {}
+    for language, path in translation_inventory_files(root, parsed):
+        if language != "polish":
+            continue
+        data = parsed.get(path)
+        if not isinstance(data, dict):
+            continue
+        for key, text in data.items():
+            if not key.strip() or not isinstance(text, str) or not text.strip():
+                continue
+            entry = entries.setdefault(key, {
+                "text": text, "registered": False, "files": [],
+            })
+            if entry["text"] != text:
+                raise ValueError(f"Konflikt PL podczas tworzenia snapshotu: {key}")
+            entry["registered"] |= (language, path) in registered
+            entry["files"].append(path.relative_to(root).as_posix())
+    return entries
+
+
+def load_translation_snapshot(path: Path) -> dict[str, dict[str, Any]]:
+    duplicates: set[str] = set()
+    data = read_json(path, duplicates)
+    if (duplicates or not isinstance(data, dict)
+            or data.get("schema") != SNAPSHOT_SCHEMA
+            or not isinstance(data.get("polish"), dict)
+            or not data["polish"]):
+        raise ValueError(f"Niepoprawny snapshot PL: {path}")
+    for key, entry in data["polish"].items():
+        if (not key.strip() or not isinstance(entry, dict)
+                or not isinstance(entry.get("text"), str)
+                or not entry["text"].strip()
+                or type(entry.get("registered")) is not bool
+                or not isinstance(entry.get("files"), list)
+                or not entry["files"]
+                or not all(isinstance(p, str) and p for p in entry["files"])):
+            raise ValueError(f"Niepoprawny wpis snapshotu PL: {key}")
+    return data["polish"]
+
+
+def check_translation_snapshot(
+    prepared: PreparedRoot, parsed: dict[Path, Any], report: Report,
+    args: argparse.Namespace, valid_inventory: bool,
+) -> None:
+    save_path = args.write_translation_snapshot
+    compare_path = args.compare_translation_snapshot
+    if save_path is None and compare_path is None:
+        return
+    if not valid_inventory:
+        report.error("Snapshot PL: inwentarz ma bledy struktury, referencji lub tresci.")
+        return
+    try:
+        current = polish_translation_snapshot(prepared.root, parsed)
+        if save_path is not None:
+            if not current:
+                raise ValueError("Brak tekstow PL do zapisania w snapshocie.")
+            save_path = save_path.expanduser().resolve()
+            data = {
+                "schema": SNAPSHOT_SCHEMA,
+                "mode": prepared.mode,
+                "polish": current,
+            }
+            # Never replace an accepted baseline, even if the new scan is valid.
+            with save_path.open("x", encoding="utf-8") as handle:
+                json.dump(data, handle, ensure_ascii=False, indent=2, sort_keys=True)
+                handle.write("\n")
+            report.ok(f"Zapisano snapshot PL ({len(current)} kluczy): {save_path}")
+            return
+
+        previous = load_translation_snapshot(compare_path.expanduser().resolve())
+        lost = sorted(previous.keys() - current.keys())
+        unregistered = sorted(
+            key for key in previous.keys() & current.keys()
+            if previous[key]["registered"] and not current[key]["registered"]
+        )
+        changed = sorted(
+            key for key in previous.keys() & current.keys()
+            if previous[key]["text"] != current[key]["text"]
+        )
+        added = sorted(current.keys() - previous.keys())
+        if lost or unregistered:
+            lines = [f"Brak tekstu: {key}" for key in lost]
+            lines.extend(f"Utrata rejestracji PL: {key}" for key in unregistered)
+            report.error(
+                f"Snapshot PL: utracone teksty {len(lost)}, "
+                f"utrata rejestracji {len(unregistered)}.\n  - " + "\n  - ".join(lines)
+            )
+        else:
+            report.ok(f"Snapshot PL: zachowano wszystkie {len(previous)} kluczy i ich rejestracje.")
+        if changed:
+            lines = []
+            for key in changed:
+                lines.append(key)
+                if args.translation_details:
+                    lines.append("    BYLO: " + json.dumps(previous[key]["text"], ensure_ascii=False))
+                    lines.append("    JEST: " + json.dumps(current[key]["text"], ensure_ascii=False))
+            report.warning(
+                f"Snapshot PL: zmieniona tresc ({len(changed)}). Sprawdz przed akceptacja."
+                "\n  - " + "\n  - ".join(lines)
+            )
+        report.information.append(
+            f"Snapshot PL: baza {len(previous)}, aktualnie {len(current)}, "
+            f"nowe {len(added)}, zmienione {len(changed)}."
+        )
+        if added and args.translation_details:
+            report.information.append("Nowe klucze PL: " + ", ".join(added))
+    except (OSError, ValueError, UnicodeError) as exc:
+        report.error(f"Snapshot PL: {exc}")
+
+
+def check_translation_format(
+    root: Path, parsed: dict[Path, Any], report: Report
+) -> None:
+    files = translation_inventory_files(root, parsed)
+    signatures: dict[str, dict[str, list[tuple[Path, tuple[str, ...]]]]] = {
+        "english": {}, "polish": {},
+    }
+    errors: list[str] = []
+    for language, path in files:
+        if path not in parsed:
+            continue  # Missing or unreadable files are reported separately.
+        data = parsed[path]
+        relative = path.relative_to(root)
+        if not isinstance(data, dict):
+            errors.append(f"{relative}: oczekiwano obiektu JSON z tlumaczeniami")
+            continue
+        for key, text in data.items():
+            label = f"{relative} | {key}"
+            if not key.strip():
+                errors.append(f"{relative}: pusty klucz tlumaczenia")
+            if not isinstance(text, str) or not text.strip():
+                errors.append(f"{label}: wymagany niepusty tekst")
+                continue
+            problem = brace_problem(text)
+            if problem:
+                errors.append(f"{label}: {problem}")
+            tokens = tuple(FORMAT_TOKEN.findall(text))
+            signatures[language].setdefault(key, []).append((relative, tokens))
+
+    # Compare every source and every localized copy, including submods.
+    for key, sources in signatures["english"].items():
+        for pl_path, actual in signatures["polish"].get(key, []):
+            for en_path, expected in sources:
+                if actual != expected:
+                    errors.append(
+                        f"{key}: parametry EN {expected} ({en_path}) "
+                        f"!= PL {actual} ({pl_path})"
+                    )
+    if errors:
+        report.error("Problemy techniczne tlumaczen EN/PL:\n  - " + "\n  - ".join(errors))
+    else:
+        report.ok("Format tlumaczen EN/PL: teksty, nawiasy i parametry procentowe poprawne.")
 
 
 @dataclass(frozen=True)
@@ -601,6 +860,23 @@ class TranslationCoverage:
     registered_english: int
     registered_polish: int
     registered_missing: list[str]
+    required_keys: set[str]
+    missing_polish: set[str]
+    missing_legacy_english: set[str]
+
+
+# These old reward IDs can survive in saves even though current configurations
+# no longer reference them. Keep the contract independent of both dictionaries.
+LEGACY_BANK_KEYS = {
+    f"creatureBanksResources.{bank}.t{tier}.{outcome}"
+    for bank in (
+        "beholdersSanctuary", "blackTower", "churchyard", "crypt",
+        "cyclopsStockpile", "derelictShip", "dragonUtopia", "dwarvenTreasury",
+        "impCache", "mansion", "medusaStores", "nagaBank", "ruins", "shipwreck",
+    )
+    for tier in range(1, 2 if bank == "churchyard" else 5)
+    for outcome in ("base", "success")
+}
 
 
 def measure_translation_coverage(
@@ -622,6 +898,8 @@ def measure_translation_coverage(
 
     en_keys = nonempty_keys(en)
     pl_keys = nonempty_keys(pl)
+    standard_keys: set[str] = set()
+    standard_nonempty: set[str] = set()
     total = 0
     translated = 0
     missing: list[tuple[str, str, bool]] = []
@@ -647,6 +925,10 @@ def measure_translation_coverage(
                 polish = {}
             if isinstance(english, dict):
                 total += len(english)
+                standard_keys.update(english)
+                standard_nonempty.update(
+                    k for k, v in english.items() if isinstance(v, str) and v.strip()
+                )
                 for key in sorted(english):
                     value = polish.get(key)
                     if isinstance(value, str) and value:
@@ -660,9 +942,13 @@ def measure_translation_coverage(
                     visit(sub)
 
     visit(root)
+    # Generated English files can be absent from manifest declarations.
+    # A registered Polish translation can move between a child mod and root.
+    required = standard_keys | set(en) | LEGACY_BANK_KEYS
     return TranslationCoverage(
         total, translated, missing, len(en_keys), len(en_keys & pl_keys),
         sorted(en_keys - pl_keys),
+        required, required - pl_keys, LEGACY_BANK_KEYS - (standard_nonempty | en_keys),
     )
 
 
@@ -670,6 +956,23 @@ def report_translation_coverage(
     root: Path, parsed: dict[Path, Any], report: Report, details: bool
 ) -> None:
     coverage = measure_translation_coverage(root, parsed)
+    if coverage.missing_polish:
+        missing = sorted(coverage.missing_polish)
+        report.error(
+            f"Brak niepustego tlumaczenia w zarejestrowanych plikach PL: "
+            f"{len(missing)} kluczy (w tym Legacy: {len(LEGACY_BANK_KEYS.intersection(missing))})."
+            + "\n  - " + "\n  - ".join(missing)
+        )
+    if coverage.missing_legacy_english:
+        report.error(
+            "Brak tekstow EN wymaganych dla Legacy:\n  - "
+            + "\n  - ".join(sorted(coverage.missing_legacy_english))
+        )
+    if not coverage.missing_polish and not coverage.missing_legacy_english:
+        report.ok(
+            f"Kompletne pokrycie PL znanych kluczy: {len(coverage.required_keys)} "
+            f"(w tym Legacy EN/PL: {len(LEGACY_BANK_KEYS)})."
+        )
     total = coverage.standard_total
     translated = coverage.standard_polish
     if total:
@@ -1203,7 +1506,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--translation-details",
         action="store_true",
-        help="Wyswietl liste brakujacych kluczy PL w raporcie pokrycia.",
+        help="Wyswietl braki PL, teksty konfliktow i zmiany w snapshocie.",
+    )
+    snapshot_group = parser.add_mutually_exclusive_group()
+    snapshot_group.add_argument(
+        "--write-translation-snapshot", type=Path,
+        help="Zapisz istniejace teksty PL do nowego pliku JSON bez nadpisywania.",
+    )
+    snapshot_group.add_argument(
+        "--compare-translation-snapshot", type=Path,
+        help="Porownaj aktualne tlumaczenia PL z zapisanym snapshotem.",
     )
     parser.set_defaults(mode="auto")
     return parser.parse_args()
@@ -1229,6 +1541,15 @@ def main() -> int:
             if parsed:
                 check_mod_file_references(prepared.root, parsed, report)
                 check_translation_references(prepared.root, parsed, report)
+                check_translation_format(prepared.root, parsed, report)
+                check_translation_conflicts(
+                    prepared.root, parsed, report, args.translation_details
+                )
+                # Coverage may fail for known gaps. Capturing the remaining
+                # valid translations is still useful before synchronization.
+                check_translation_snapshot(
+                    prepared, parsed, report, args, not report.errors
+                )
                 check_forbidden_silent_empty(prepared.root, report)
                 check_town_rewardables(prepared.root, parsed, report)
                 check_golden_goose_estates(prepared.root, parsed, report)
