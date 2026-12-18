@@ -477,6 +477,47 @@ def check_json_files(root: Path, report: Report) -> dict[Path, Any]:
     return parsed
 
 
+def check_vcmi_minimum(root: Path, parsed: dict[Path, Any], report: Report) -> None:
+    def version(value: Any) -> tuple[int, ...] | None:
+        if isinstance(value, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
+            return tuple(map(int, value.split(".")))
+        return None
+
+    manifest = parsed.get(root / "mod.json")
+    compat = manifest.get("compatibility") if isinstance(manifest, dict) else None
+    minimum = compat.get("min") if isinstance(compat, dict) else None
+    base = version(minimum)
+    if base is None:
+        report.error("mod.json: brak lub bledne compatibility.min (oczekiwano X.Y.Z).")
+        return
+
+    errors = []
+    for path, data in sorted(parsed.items()):
+        if path.name.lower() != "mod.json" or path.parent == root or not isinstance(data, dict):
+            continue
+        if "compatibility" not in data:
+            continue
+        block = data["compatibility"]
+        if not isinstance(block, dict):
+            errors.append(f"{path.relative_to(root)}: bledna sekcja compatibility")
+            continue
+        if "min" not in block:
+            continue
+        child = version(block["min"])
+        if child is None or child <= base:
+            errors.append(f"{path.relative_to(root)}: min={block['min']!r}, wymagane > {minimum} lub brak min")
+
+    readme = root / "README.md"
+    if readme.is_file():
+        lines = readme.read_text(encoding="utf-8-sig").splitlines()
+        if f"- VCMI {minimum} or newer" not in lines:
+            errors.append(f"README.md: sprawdz wymaganie VCMI {minimum}")
+    if errors:
+        report.error("Niespojne wymagania VCMI w HPP:\n  - " + "\n  - ".join(errors))
+    else:
+        report.ok(f"Minimum VCMI {minimum}, brak zbednych lub nizszych minimow w submodach.")
+
+
 def check_mod_file_references(
     root: Path,
     parsed: dict[Path, Any],
@@ -1539,6 +1580,7 @@ def main() -> int:
 
             parsed = check_json_files(prepared.root, report)
             if parsed:
+                check_vcmi_minimum(prepared.root, parsed, report)
                 check_mod_file_references(prepared.root, parsed, report)
                 check_translation_references(prepared.root, parsed, report)
                 check_translation_format(prepared.root, parsed, report)
