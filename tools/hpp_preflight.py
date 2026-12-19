@@ -1189,15 +1189,12 @@ def check_town_rewardables(
 
             found_count += 1
 
-            if configuration.get("onEmptyMessage") != "":
-                errors.append(
-                    f'{rule["name"]}: {faction_id} ma onEmptyMessage inne niz ""'
-                )
-
-            if configuration.get("onVisitedMessage") != "":
-                errors.append(
-                    f'{rule["name"]}: {faction_id} ma onVisitedMessage inne niz ""'
-                )
+            # VCMI 1.8 beta displays a blank dialog for an explicit empty message.
+            for field in ("onEmptyMessage", "onVisitedMessage"):
+                if field in configuration:
+                    errors.append(
+                        f'{rule["name"]}: {faction_id} zawiera {field}, usun pole'
+                    )
 
             rewards = configuration.get("rewards")
             if not isinstance(rewards, list) or not rewards:
@@ -1213,12 +1210,12 @@ def check_town_rewardables(
 
     if errors:
         report.error(
-            "Town rewardables nie spelniaja finalnego wzorca fallbackow:\n  - "
+            "Town rewardables nie spelniaja wzorca dla VCMI 1.8 beta:\n  - "
             + "\n  - ".join(errors)
         )
     else:
         report.ok(
-            "Town rewardables maja literalne puste onEmptyMessage i "
+            "Town rewardables bez pol onEmptyMessage i "
             "onVisitedMessage: Gold 12, Silos 12, Ritual 11."
         )
 
