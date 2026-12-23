@@ -691,17 +691,97 @@ def translation_inventory_files(
     return sorted(files)
 
 
+# Keep separate snapshot entries even when the displayed text is identical.
+XMAS = Path("Mods/Seasonal Xmas Pack/Mods/christmas-resources")
+RULES = {
+    "Gold Specialist Halls": (
+        "core.octavia core.nagash core.jenova core.grindan core.gelare core.damacon core.clavius core.caitlin core.aine hota.cove.06leena hota.factory.14bertram hota.bulwark.15vehr core.lordHaart",
+        "goldSpecialistHalls", "cityHall"),
+    "Resource Specialist Silos": (
+        "core.calid core.rissa core.saurug core.sephinroth hota.cove.15andal",
+        "resourceSpecialistSilos", "castleWoodOre rampartCrystal towerGems infernoMercury necropolisWoodOre dungeonSulfur strongholdWoodOre fortressWoodOre confluxMercury coveSulfur factoryCrystal bulwarkWoodOre"),
+}
+
+
+def seasonal_layers(root, parsed, report=None):
+    layers = {}
+    if not (root / XMAS).exists():
+        return layers
+    allowed = set()
+    reg = set(registered_translation_files(root, parsed))
+    manifest = parsed.get(root / XMAS / "mod.json") or {}
+    if not isinstance(manifest, dict):
+        manifest = {}
+    issues = []
+    for title, (heroes, group, rewards) in RULES.items():
+        town = Path("Mods/towns/Mods") / title
+        combined = XMAS / "Mods" / (title + " Compatibility")
+        bridge = parsed.get(root / combined / "mod.json") or {}
+        town_id = "hirki-plus-patch.towns." + title.lower()
+        deps = [town_id, "hirki-plus-patch.seasonal xmas pack.christmas-resources"]
+        soft = manifest.get("softDepends")
+        hard = manifest.get("depends", [])
+        if (not isinstance(bridge, dict) or bridge.get("modType") != "Compatibility"
+                or not isinstance(bridge.get("depends"), list)
+                or sorted(bridge["depends"], key=str) != sorted(deps)
+                or not isinstance(soft, list) or town_id not in soft
+                or not isinstance(hard, list) or any(str(x).startswith("hirki-plus-patch.towns") for x in hard)
+                or root / town / "mod.json" not in parsed):
+            issues.append(f"{title} - dependencies / Compatibility")
+        specs = {f"hero.{hero}.specialty.{field}" for hero in heroes.split()
+                 for field in ("description", "name", "tooltip")}
+        seasonal = {k for k in specs if not k.startswith("hero.core.lordHaart.")}
+        messages = {f"hpp.towns.{group}.{reward}" for reward in rewards.split()}
+        for lang in ("english", "polish"):
+            standard = Path("Content/translation") / (lang + ".json")
+            runtime = Path("Content/config/translation/hpp") / lang / "game.json"
+            for rel, keys, layer in (
+                (standard, messages, ""),
+                (town / standard, specs, ""),
+                (town / runtime, messages, ""),
+                (XMAS / standard, seasonal, "Xmas"),
+                (combined / standard, specs, "Xmas+" + group),
+                (combined / runtime, messages, "Xmas+" + group),
+            ):
+                path = root / rel
+                data = parsed.get(path)
+                if (not isinstance(data, dict)
+                        or ((lang, path) not in reg and not (rel == standard and lang == "english"))):
+                    issues.append(f"{rel} - missing file or registration")
+                    continue
+                for key in sorted(keys):
+                    allowed.add((lang, path, key))
+                    if not isinstance(data.get(key), str) or not data[key].strip():
+                        issues.append(f"{rel} - missing text {key}")
+                    elif layer:
+                        layers[lang, path, key] = f"[{layer}] {key}"
+    tracked = {key for _, _, key in allowed}
+    for lang, path in translation_inventory_files(root, parsed):
+        data = parsed.get(path)
+        if isinstance(data, dict):
+            for key in sorted(tracked.intersection(data)):
+                if (lang, path, key) not in allowed:
+                    issues.append(f"{path.relative_to(root)} - unexpected override {key}")
+    if report is not None:
+        if issues:
+            report.error("Xmas compatibility: " + "\n".join(issues))
+        else:
+            report.information.append(f"Xmas: zweryfikowane warianty EN+PL {len(layers)} (osobne wpisy).")
+    return layers
+
+
 def check_translation_conflicts(
     root: Path, parsed: dict[Path, Any], report: Report, details: bool
 ) -> None:
     # Preserve whitespace and highlighting. File order does not imply runtime priority.
+    layers = seasonal_layers(root, parsed, report)
     copies: dict[tuple[str, str], dict[str, list[Path]]] = {}
     for language, path in translation_inventory_files(root, parsed):
         data = parsed.get(path)
         if isinstance(data, dict):
             for key, text in data.items():
                 if isinstance(text, str) and text.strip() and key.strip():
-                    variants = copies.setdefault((language, key), {})
+                    variants = copies.setdefault((language, layers.get((language, path, key), key)), {})
                     variants.setdefault(text, []).append(path.relative_to(root))
 
     identical = {"english": 0, "polish": 0}
@@ -724,7 +804,7 @@ def check_translation_conflicts(
             "\n  - " + "\n  - ".join(conflicts)
         )
     else:
-        report.ok("Brak konfliktow tresci EN/PL miedzy plikami tlumaczen.")
+        report.ok("Brak konfliktow tresci EN/PL wewnatrz sprawdzanych wariantow.")
     report.information.append(
         f"Klucze z identyczna trescia w kilku plikach: EN {identical['english']}, "
         f"PL {identical['polish']}."
@@ -737,6 +817,7 @@ SNAPSHOT_SCHEMA = "hpp-polish-translations-v1"
 def polish_translation_snapshot(
     root: Path, parsed: dict[Path, Any]
 ) -> dict[str, dict[str, Any]]:
+    layers = seasonal_layers(root, parsed)
     # Preserve generated text as well as registered translations.
     registered = set(registered_translation_files(root, parsed))
     entries: dict[str, dict[str, Any]] = {}
@@ -749,7 +830,7 @@ def polish_translation_snapshot(
         for key, text in data.items():
             if not key.strip() or not isinstance(text, str) or not text.strip():
                 continue
-            entry = entries.setdefault(key, {
+            entry = entries.setdefault(layers.get((language, path, key), key), {
                 "text": text, "registered": False, "files": [],
             })
             if entry["text"] != text:
