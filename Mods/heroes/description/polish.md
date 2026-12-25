@@ -18,11 +18,17 @@ pierwotnego charakteru, gdy tylko jest to możliwe.
 
 ## Specjaliści jednostek
 
-Specjaliści ze wszystkich 12 frakcji mogą ulepszać oddziały w polu. Bohaterowie specjalizujący się w jednostkach poziomów 1–6 zaczynają z oddziałem swojej specjalizacji na pierwszym miejscu w armii. Po ucieczce wracają do Karczmy z jedną taką jednostką.
+Specjaliści ze wszystkich 12 frakcji mogą ulepszać oddziały w polu. Bohaterowie
+specjalizujący się w jednostkach poziomów 1–6 zaczynają z oddziałem swojej
+specjalizacji na pierwszym miejscu w armii. Po ucieczce wracają do Karczmy z
+jedną taką jednostką.
 
-* **Teren** decyduje o cenie i wyniku ulepszenia. Naszyjnik Świętości chroni przed korupcją, a Naszyjnik Śmierci przed oczyszczeniem.
-* **Dodatkowe szkolenie** daje wybranym bohaterom nowe możliwości ulepszania jednostek wraz ze wzrostem poziomu.
+* **Teren** decyduje o cenie i wyniku ulepszenia. Naszyjnik Świętości chroni
+  przed korupcją, a Naszyjnik Śmierci przed oczyszczeniem.
+* **Dodatkowe szkolenie** daje wybranym bohaterom nowe możliwości ulepszania
+  jednostek wraz ze wzrostem poziomu.
 * **Specjaliści Nawigacji** mogą szkolić na morzu jednostki własnej frakcji.
 * **Bohaterowie kampanijni** to opcjonalny moduł, domyślnie wyłączony.
 
-W opisach frakcji znajdziesz armie początkowe, koszty i wyniki przemian dla każdego bohatera.
+W opisach frakcji znajdziesz armie początkowe, koszty i wyniki przemian dla
+każdego bohatera.
